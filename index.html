@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ContractFlow — демо</title>
+<!-- Підключення React (CDN для простоти) -->
+<script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+
+<style>
+  :root{--bg:#f6f8fb;--card:#fff;--accent:#2e7d32;--danger:#e53935;--muted:#6b7280}
+  body{font-family:Inter,system-ui,Segoe UI,Roboto,Arial;margin:0;background:var(--bg);color:#111}
+  .app{display:flex;min-height:100vh}
+  .sidebar{width:220px;background:#0b1220;color:#fff;padding:20px;box-shadow:2px 0 10px rgba(2,6,23,.2)}
+  .sidebar h2{margin:0 0 18px;font-size:18px}
+  .nav-item{padding:10px;border-radius:8px;cursor:pointer;margin-bottom:6px}
+  .nav-item.active{background:#112233}
+  .content{flex:1;padding:22px}
+  .card{background:var(--card);padding:16px;border-radius:10px;box-shadow:0 4px 18px rgba(16,24,40,.06);margin-bottom:16px}
+  table{width:100%;border-collapse:collapse}
+  th,td{padding:8px;border-bottom:1px solid #eee;text-align:left}
+  .btn{background:var(--accent);color:#fff;padding:8px 12px;border-radius:8px;border:none;cursor:pointer}
+  .btn.secondary{background:#1976d2}
+  .controls{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+  input[type="text"], select, input[type="date"], input[type="number"]{padding:8px;border-radius:6px;border:1px solid #d1d5db}
+  .filters{display:flex;gap:10px;flex-wrap:wrap}
+  .stat-row{display:flex;gap:12px}
+  .stat{flex:1;padding:12px;border-radius:8px;background:#f8fafc;text-align:center}
+  .stat .value{font-weight:700;font-size:20px;margin-top:6px}
+  .alert{background:#fff8e1;padding:10px;border-radius:8px;margin-bottom:8px;border:1px solid #ffe08a}
+  /* Progress bar + stages */
+  .progress-track{position:relative;height:36px;background:#eef2ff;border-radius:20px;margin-top:10px;overflow:hidden}
+  .progress-fill{height:100%;background:linear-gradient(90deg,#4caf50,#8bc34a);width:0%;transition:width 800ms cubic-bezier(.2,.9,.3,1)}
+  .stages{display:flex;justify-content:space-between;padding:6px 0;margin-top:8px}
+  .stage{width:18px;height:18px;border-radius:50%;background:#cbd5e1;display:inline-block}
+  .stage.active{background:var(--accent);box-shadow:0 0 8px rgba(46,125,50,.25)}
+  /* chart */
+  .chart-wrap{display:flex;gap:16px;align-items:center}
+  .chart{width:60%;height:140px}
+  .mini{flex:1}
+  /* modal form */
+  .modal{position:fixed;left:0;top:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,.45)}
+  .modal .card{width:720px;max-width:95%}
+  .row{display:flex;gap:10px}
+  .row > *{flex:1}
+  .small{font-size:13px;color:var(--muted)}
+  @media (max-width:900px){.app{flex-direction:column}.sidebar{width:100%;display:flex;overflow-x:auto}.content{padding:12px}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/javascript">
+const { useState, useEffect, useRef } = React;
+
+/* === App === */
+function App(){
+  const [activeTab, setActiveTab] = useState('contracts');
+
+  // внутрішня "файлова БД" — стартові приклади
+  const [contracts, setContracts] = useState([
+    { id: 1, operator: 'Порт Південний', contractNumber: 'PN-2025-001', type: 'Портовий', start: '2025-11-01', end: addDaysISO('2025-11-01', 7), status: 'in_progress', progress: 25 },
+    { id: 2, operator: 'Залізниця: Львів', contractNumber: 'LZ-2025-007', type: 'Залізничний', start: '2025-10-20', end: addDaysISO('2025-10-20', 30), status: 'pending', progress: 0 },
+    { id: 3, operator: 'Порт Чорноморськ', contractNumber: 'CM-2025-012', type: 'Портовий', start: '2025-10-01', end: addDaysISO('2025-10-01', 10), status: 'delayed', progress: 60 }
+  ]);
+
+  const [stats, setStats] = useState({ completed: 4, delayed: 2, avgTime: 8.3 });
+
+  // UI: search & filters
+  const [search, setSearch] = useState('');
+  const [filterStatus, setFilterStatus] = useState('all');
+  const [filterType, setFilterType] = useState('all');
+
+  // modal add
+  const [showAdd, setShowAdd] = useState(false);
+
+  // simulate regular background updates
+  useEffect(()=>{
+    const interval = setInterval(()=>{
+      setContracts(prev => prev.map(c => {
+        // decrease days to deadline (simulate passing of time)
+        // not modifying dates themselves, compute days left for display
+        if(c.status === 'in_progress'){
+          const prog = Math.min(100, c.progress + Math.random() * 12);
+          const newStatus = prog >= 100 ? 'completed' : 'in_progress';
+          return {...c, progress: prog, status: newStatus};
+        }
+        if(c.status === 'pending' && Math.random() < 0.25){
+          return {...c, status: 'in_progress', progress: Math.random()*8 + 2};
+        }
+        // delayed sometimes gets worse
+        if(c.status === 'delayed' && Math.random() < 0.2){
+          return {...c, progress: Math.max(0, c.progress - Math.random()*4)};
+        }
+        return c;
+      }));
+
+      // update stats
+      setStats(s => ({
+        completed: s.completed + Math.floor(Math.random()*2),
+        delayed: s.delayed + Math.floor(Math.random()*1),
+        avgTime: Math.max(3.5, s.avgTime + (Math.random()-0.45) * 0.5)
+      }));
+    }, 3000);
+
+    return ()=>clearInterval(interval);
+  }, []);
+
+  // derived: filtered contracts
+  const filtered = contracts.filter(c=>{
+    const q = search.trim().toLowerCase();
+    if(q){
+      const match = c.operator.toLowerCase().includes(q)
+        || c.contractNumber.toLowerCase().includes(q)
+        || c.type.toLowerCase().includes(q);
+      if(!match) return false;
+    }
+    if(filterStatus !== 'all' && c.status !== filterStatus) return false;
+    if(filterType !== 'all' && c.type !== filterType) return false;
+    return true;
+  });
+
+  const tabs = [
+    {id:'contracts', name:'📄 Контракти'},
+    {id:'operators', name:'🚛 Оператори'},
+    {id:'analytics', name:'📊 Аналітика'},
+    {id:'alerts', name:'⚠️ Сповіщення'},
+    {id:'settings', name:'⚙️ Налаштування'}
+  ];
+
+  return (
+    React.createElement('div',{className:'app'},
+      React.createElement('div',{className:'sidebar'},
+        React.createElement('h2',null,'📦 ContractFlow'),
+        tabs.map(t =>
+          React.createElement('div',{
+            key:t.id,
+            className:`nav-item ${activeTab===t.id?'active':''}`,
+            onClick:()=>setActiveTab(t.id)
+          }, t.name)
+        )
+      ),
+      React.createElement('div',{className:'content'},
+        React.createElement('h1',null,tabs.find(x=>x.id===activeTab).name),
+
+        activeTab==='contracts' && React.createElement(React.Fragment,null,
+          React.createElement('div',{className:'card'},
+            React.createElement('div',{className:'controls'},
+              React.createElement('div',{className:'filters'},
+                React.createElement('input',{type:'text', placeholder:'Пошук по оператору або номеру...', value:search, onChange:e=>setSearch(e.target.value)}),
+                React.createElement('select',{value:filterStatus, onChange:e=>setFilterStatus(e.target.value)},
+                  React.createElement('option',{value:'all'},'Всі статуси'),
+                  React.createElement('option',{value:'pending'},'Очікує'),
+                  React.createElement('option',{value:'in_progress'},'Виконується'),
+                  React.createElement('option',{value:'completed'},'Завершено'),
+                  React.createElement('option',{value:'delayed'},'Прострочено')
+                ),
+                React.createElement('select',{value:filterType, onChange:e=>setFilterType(e.target.value)},
+                  React.createElement('option',{value:'all'},'Всі типи'),
+                  React.createElement('option',{value:'Портовий'},'Портовий'),
+                  React.createElement('option',{value:'Залізничний'},'Залізничний')
+                )
+              ),
+              React.createElement('div',null,
+                React.createElement('button',{className:'btn', onClick:()=>setShowAdd(true)}, '+ Додати контракт'),
+                ' ',
+                React.createElement('button',{className:'btn secondary', onClick:()=>downloadJSON(contracts)}, 'Експорт JSON')
+              )
+            ),
+            React.createElement('div',{className:'stat-row', style:{marginTop:12}},
+              React.createElement('div',{className:'stat'},
+                React.createElement('div',{className:'small'},'Завершено'),
+                React.createElement('div',{className:'value'}, stats.completed)
+              ),
+              React.createElement('div',{className:'stat'},
+                React.createElement('div',{className:'small'},'Прострочено'),
+                React.createElement('div',{className:'value'}, stats.delayed)
+              ),
+              React.createElement('div',{className:'stat'},
+                React.createElement('div',{className:'small'},'Середн. час (дні)'),
+                React.createElement('div',{className:'value'}, stats.avgTime.toFixed(1))
+              )
+            )
+          ),
+          React.createElement(ContractsTable,{contracts:filtered, setContracts})
+        ),
+
+        activeTab==='operators' && React.createElement(OperatorsView,{contracts}),
+
+        activeTab==='analytics' && React.createElement(AnalyticsView,{contracts, stats}),
+
+        activeTab==='alerts' && React.createElement(AlertsView,{contracts}),
+
+        activeTab==='settings' && React.createElement(SettingsView,null),
+
+        showAdd && React.createElement(AddModal,{onClose:()=>setShowAdd(false), onSave: (c)=>{ setContracts(prev=>[c,...prev]); setShowAdd(false);} })
+      )
+    )
+  );
+}
+
+/* === Helpers & small components === */
+function ContractsTable({contracts, setContracts}){
+  function remove(id){
+    if(!confirm('Видалити контракт #' + id + '?')) return;
+    setContracts(prev=>prev.filter(c=>c.id!==id));
+  }
+  function toggleStart(id){
+    setContracts(prev=>prev.map(c=>{
+      if(c.id!==id) return c;
+      if(c.status==='pending') return {...c, status:'in_progress', progress: Math.max(2, c.progress)};
+      if(c.status==='in_progress') return {...c, status:'completed', progress:100};
+      return c;
+    }));
+  }
+
+  return React.createElement('div',{className:'card'},
+    React.createElement('table',null,
+      React.createElement('thead',null,
+        React.createElement('tr',null,
+          React.createElement('th',null,'ID'),
+          React.createElement('th',null,'Оператор'),
+          React.createElement('th',null,'Номер'),
+          React.createElement('th',null,'Тип'),
+          React.createElement('th',null,'Старт'),
+          React.createElement('th',null,'Дедлайн (днів)'),
+          React.createElement('th',null,'Статус'),
+          React.createElement('th',null,'Прогрес'),
+          React.createElement('th',null,'Дії')
+        )
+      ),
+      React.createElement('tbody',null,
+        contracts.map(c=>React.createElement('tr',{key:c.id},
+          React.createElement('td',null,c.id),
+          React.createElement('td',null,c.operator),
+          React.createElement('td',null,c.contractNumber),
+          React.createElement('td',null,c.type),
+          React.createElement('td',null,c.start),
+          React.createElement('td',null, daysLeft(c.end) + ' дн.'),
+          React.createElement('td',null, statusLabel(c.status)),
+          React.createElement('td',null,
+            React.createElement('div',{style:{minWidth:160}},
+              React.createElement(ProgressAnimated,{value:c.progress, status:c.status})
+            )
+          ),
+          React.createElement('td',null,
+            React.createElement('button',{className:'btn', onClick:()=>toggleStart(c.id)}, c.status==='pending' ? 'Почати' : 'Далі'),
+            ' ',
+            React.createElement('button',{className:'btn', onClick:()=>remove(c.id)}, 'Видалити')
+          )
+        ))
+      )
+    )
+  );
+}
+
+/* Progress with stages animation */
+function ProgressAnimated({value, status}){
+  // stages: pending -> in_progress -> review -> completed
+  const stages = ['Очікує','Виконується','Перевірка','Завершено'];
+  let stageIndex = 0;
+  if(status==='pending') stageIndex=0;
+  if(status==='in_progress') stageIndex=1;
+  if(status==='delayed') stageIndex=1;
+  if(status==='completed') stageIndex=3;
+
+  return React.createElement('div',null,
+    React.createElement('div',{className:'progress-track'},
+      React.createElement('div',{className:'progress-fill', style:{width: Math.min(100, Math.max(0, value)) + '%'}})
+    ),
+    React.createElement('div',{className:'stages'},
+      stages.map((s,i)=>React.createElement('div',{key:s, className:'stage ' + (i<=stageIndex ? 'active':''), title:s}))
+    ),
+    React.createElement('div',{className:'small', style:{marginTop:6}}, `${value.toFixed(0)}% — ${stages[stageIndex]}`)
+  );
+}
+
+function OperatorsView({contracts}){
+  const grouped = {};
+  contracts.forEach(c => {
+    grouped[c.operator] = grouped[c.operator] || [];
+    grouped[c.operator].push(c);
+  });
+  return React.createElement('div',{className:'card'},
+    Object.keys(grouped).map(op => React.createElement('div',{key:op, style:{marginBottom:12}},
+      React.createElement('h3',null, op),
+      React.createElement('div',null,'Контрактів: ' + grouped[op].length),
+      React.createElement('div',null,'Виконується: ' + grouped[op].filter(x=>x.status==='in_progress').length),
+      React.createElement('div',null,'Прострочено: ' + grouped[op].filter(x=>x.status==='delayed').length)
+    ))
+  );
+}
+
+function AnalyticsView({contracts, stats}){
+  // small dataset for chart: completed vs delayed and progress trend
+  const completed = stats.completed;
+  const delayed = stats.delayed;
+  const avgProgress = contracts.length ? (contracts.reduce((s,c)=>s+c.progress,0)/contracts.length) : 0;
+
+  // simple sparkline points from contract progress
+  const points = contracts.slice(0,10).map((c,i)=>({x:i, y:c.progress}));
+
+  return React.createElement('div',null,
+    React.createElement('div',{className:'card chart-wrap'},
+      React.createElement('div',{className:'chart'},
+        React.createElement('h3',null,'Завершено vs Прострочено'),
+        React.createElement(PieLike,{completed, delayed})
+      ),
+      React.createElement('div',{className:'mini'},
+        React.createElement('h3',null,'Тренд прогресу (всередині)'),
+        React.createElement(Sparkline,{points})
+      )
+    ),
+    React.createElement('div',{className:'card'},
+      React.createElement('h3',null,'Показники'),
+      React.createElement('div',{style:{display:'flex',gap:12}},
+        React.createElement('div',{style:{flex:1}}, React.createElement('div',{className:'small'},'Середній прогрес'), React.createElement('div',{className:'value'}, avgProgress.toFixed(0) + '%')),
+        React.createElement('div',{style:{flex:1}}, React.createElement('div',{className:'small'},'Середній час (дні)'), React.createElement('div',{className:'value'}, stats.avgTime.toFixed(1)))
+      )
+    )
+  );
+}
+
+/* Simple pie-like visualization (donut) */
+function PieLike({completed, delayed}){
+  const total = Math.max(1, completed + delayed);
+  const pctComp = completed / total * 100;
+  const pctDel = delayed / total * 100;
+  const size = 120;
+  const r = 48;
+  const cx = size/2, cy = size/2;
+  const circumference = 2*Math.PI*r;
+  const compLen = circumference * (pctComp/100);
+  const delLen = circumference * (pctDel/100);
+  return React.createElement('svg',{width:size, height:size, viewBox:`0 0 ${size} ${size}`},
+    // background ring
+    React.createElement('circle',{cx,cy,r,fill:'none',stroke:'#eef2ff',strokeWidth:12}),
+    // completed arc (strokeDashoffset trick)
+    React.createElement('circle',{
+      cx,cy,r,fill:'none', stroke:'#27ae60', strokeWidth:12, strokeDasharray: `${compLen} ${circumference-compLen}`, transform:`rotate(-90 ${cx} ${cy})`
+    }),
+    // delayed arc (drawn on top rotated by compLen angle)
+    React.createElement('circle',{
+      cx,cy,r,fill:'none', stroke:'#e53935', strokeWidth:12,
+      strokeDasharray: `${delLen} ${circumference-delLen}`,
+      transform:`rotate(${(-90 + (pctComp/100)*360)} ${cx} ${cy})`
+    }),
+    React.createElement('text',{x:cx,y:cy, textAnchor:'middle', dy:'6', fontSize:14, fontWeight:700}, `${completed}/${total}`)
+  );
+}
+
+/* Tiny sparkline using SVG */
+function Sparkline({points}){
+  if(!points || points.length===0) return React.createElement('div',null,'Немає даних');
+
+  const w = 240, h = 80;
+  const maxY = 100;
+  const step = w / Math.max(1, points.length-1);
+  const path = points.map((p,i)=>{
+    const x = i * step;
+    const y = h - (p.y / maxY) * h;
+    return `${i===0?'M':'L'} ${x} ${y}`;
+  }).join(' ');
+
+  return React.createElement('svg',{width:w, height:h, viewBox:`0 0 ${w} ${h}`},
+    React.createElement('path',{d:path, fill:'none', stroke:'#1976d2', strokeWidth:2}),
+    points.map((p,i)=>React.createElement('circle',{key:i, cx:i*step, cy:h - (p.y/maxY)*h, r:3, fill:'#1976d2'}))
+  );
+}
+
+function AlertsView({contracts}){
+  const alerts = contracts.filter(c => daysLeft(c.end) <= 2 || c.status === 'delayed');
+  return React.createElement('div',{className:'card'},
+    React.createElement('h3',null,'Сповіщення'),
+    alerts.length===0 ? React.createElement('div',null,'Сповіщень немає ✔️') :
+      alerts.map(a => React.createElement('div',{key:a.id, className:'alert'},
+        `⚠️ Контракт #${a.id} (${a.contractNumber}) — ${a.operator}: ${a.status==='delayed' ? 'Прострочено' : 'Залишилось ' + daysLeft(a.end) + ' дн.'}`
+      ))
+  );
+}
+
+function SettingsView(){
+  return React.createElement('div',{className:'card'},
+    React.createElement('h3',null,'Налаштування'),
+    React.createElement('div',{style:{margin:'12px 0'}},
+      React.createElement('label',null,'Інтервал синхронізації: '),
+      React.createElement('select',null,
+        React.createElement('option',null,'3 секунди'),
+        React.createElement('option',null,'5 секунд'),
+        React.createElement('option',null,'10 секунд')
+      )
+    ),
+    React.createElement('button',{className:'btn'}, 'Зберегти')
+  );
+}
+
+/* Modal form для додавання контракту */
+function AddModal({onClose,onSave}){
+  const [operator, setOperator] = useState('');
+  const [contractNumber, setContractNumber] = useState('');
+  const [type, setType] = useState('Портовий');
+  const [start, setStart] = useState(new Date().toISOString().slice(0,10));
+  const [days, setDays] = useState(7);
+
+  function submit(e){
+    e.preventDefault();
+    const id = Date.now();
+    const obj = {
+      id,
+      operator: operator || 'Невідомий оператор',
+      contractNumber: contractNumber || ('C-' + id),
+      type,
+      start,
+      end: addDaysISO(start, Number(days)),
+      status: 'pending',
+      progress: 0
+    };
+    onSave(obj);
+  }
+
+  return React.createElement('div',{className:'modal'},
+    React.createElement('div',{className:'card'},
+      React.createElement('h3',null,'Новий контракт'),
+      React.createElement('form',{onSubmit:submit},
+        React.createElement('div',{className:'row'},
+          React.createElement('input',{placeholder:'Оператор', value:operator, onChange:e=>setOperator(e.target.value)}),
+          React.createElement('input',{placeholder:'Номер контракту', value:contractNumber, onChange:e=>setContractNumber(e.target.value)})
+        ),
+        React.createElement('div',{className:'row', style:{marginTop:8}},
+          React.createElement('select',{value:type, onChange:e=>setType(e.target.value)},
+            React.createElement('option',{value:'Портовий'},'Портовий'),
+            React.createElement('option',{value:'Залізничний'},'Залізничний')
+          ),
+          React.createElement('input',{type:'date', value:start, onChange:e=>setStart(e.target.value)})
+        ),
+        React.createElement('div',{style:{marginTop:8}},
+          React.createElement('label',null,'Термін (днів): '),
+          React.createElement('input',{type:'number', value:days, min:1, onChange:e=>setDays(e.target.value)})
+        ),
+        React.createElement('div',{style:{marginTop:12, display:'flex', gap:8, justifyContent:'flex-end'}},
+          React.createElement('button',{type:'button', className:'btn secondary', onClick:onClose}, 'Скасувати'),
+          React.createElement('button',{type:'submit', className:'btn'}, 'Створити')
+        )
+      )
+    )
+  );
+}
+
+/* === utilities === */
+function addDaysISO(iso, days){
+  const d = new Date(iso);
+  d.setDate(d.getDate() + Number(days));
+  return d.toISOString().slice(0,10);
+}
+function daysLeft(iso){
+  const now = new Date();
+  const d = new Date(iso);
+  const diff = Math.ceil((d - now) / (1000*60*60*24));
+  return diff;
+}
+function statusLabel(s){
+  if(s==='pending') return '🔵 Очікує';
+  if(s==='in_progress') return '🟡 Виконується';
+  if(s==='completed') return '🟢 Завершено';
+  if(s==='delayed') return '🔴 Прострочено';
+  return s;
+}
+function downloadJSON(obj){
+  const blob = new Blob([JSON.stringify(obj, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'contracts_export.json'; a.click();
+  URL.revokeObjectURL(url);
+}
+
+/* === mount === */
+ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App));
+</script>
+</body>
+</html>
